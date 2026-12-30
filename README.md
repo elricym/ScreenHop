@@ -1,12 +1,12 @@
-# ScreenHop 1.1
+# ScreenHop 1.1.1
 
 参考 [HyperSwitch](https://bahoom.com/hyperswitch) 的两种切换界面独立实现的 macOS 菜单栏工具。适用于 macOS 14 或更新系统，包含 Apple 芯片和 Intel 两个版本的机器码。
 
-[下载 Mac 应用](https://raw.githubusercontent.com/elricym/ScreenHop/5193647530b0be0b390ed1a942c9d62fd628dbb0/ScreenHop-1.1.zip) · [版本说明](https://github.com/elricym/ScreenHop/releases/tag/v1.1.0) · [SHA-256 校验文件](https://raw.githubusercontent.com/elricym/ScreenHop/5193647530b0be0b390ed1a942c9d62fd628dbb0/SHA256SUMS.txt)
+[下载 Mac 应用](https://raw.githubusercontent.com/elricym/ScreenHop/3714458f41c47d56a3c0f5b3329c0f890649bd07/ScreenHop-1.1.1.zip) · [版本说明](https://github.com/elricym/ScreenHop/releases/tag/v1.1.1) · [SHA-256 校验文件](https://raw.githubusercontent.com/elricym/ScreenHop/3714458f41c47d56a3c0f5b3329c0f890649bd07/SHA256SUMS-1.1.1.txt)
 
 ## 安装与权限
 
-1. 下载并解压 [ScreenHop-1.1.zip](https://raw.githubusercontent.com/elricym/ScreenHop/5193647530b0be0b390ed1a942c9d62fd628dbb0/ScreenHop-1.1.zip)，把 ScreenHop.app 拖到「应用程序」，从那里启动。应用常驻右上方菜单栏，图标为两个重叠的窗口。再次从 Finder 打开也能进入设置。
+1. 下载并解压 [ScreenHop-1.1.1.zip](https://raw.githubusercontent.com/elricym/ScreenHop/3714458f41c47d56a3c0f5b3329c0f890649bd07/ScreenHop-1.1.1.zip)，把 ScreenHop.app 拖到「应用程序」，从那里启动。应用常驻右上方菜单栏，图标为两个重叠的窗口。再次从 Finder 打开也能进入设置。
 2. 发行包仅有临时签名，未经 Apple 公证。如果系统阻止首次打开，请先确认来源和内容可信，再到「系统设置 → 隐私与安全性」找到对应提示并选「仍要打开」。也可以检查源码后在本机编译。
 3. 在「通用」开启「辅助功能」。它允许程序响应全局快捷键和控制窗口。若已授权但快捷键未连接，按设置页提示检查「输入监控」并重启应用。
 4. 如需缩略图，开启「屏幕录制」（新系统名为「屏幕与系统音频录制」），然后退出并重开 ScreenHop。未授权时可通过图标和辅助功能提供的标题识别窗口。授权后也可在设置里单独关闭缩略图。
@@ -17,6 +17,10 @@
 窗口切换面板按指针所在屏幕的可用区域自动排成多行，不分页、不滚动。「通用 → 预览上限」控制单个缩略图的最大尺寸。窗口多时自动缩小，空间不足时隐藏单项标题，在底栏显示当前选择的名称。按空格会在网格下方展开大图，再按空格收起。
 
 普通模式显示所有符合筛选条件的窗口。分组模式上方列出全部应用，下方显示所选应用的所有可切换窗口。上下方向键换行，只有一行时依次选择。左右方向键切换窗口，分组时切换应用。
+
+## 缩略图缓存
+
+再次打开面板时，已有的缩略图会在第一帧显示。750 毫秒内重复切换会复用截图，更早的截图会在后台刷新。刷新失败时保留原图。新窗口或缓存失效时先显示带小图标的占位框，按空格时按需获取大图。
 
 ## 默认按键
 
@@ -44,7 +48,9 @@
 
 ## 隐私与技术说明
 
-不上传窗口内容，不记录按键。设置保存在本机 UserDefaults。预览使用 ScreenCaptureKit 的单帧截图，在切换时按需获取，面板关闭后释放缓存。窗口控制使用辅助功能 API。为匹配同一应用下重名窗口，会动态查询非公开的 _AXUIElementGetWindow，系统未提供时退回位置和标题匹配。重叠且重名的窗口可能难以区分。
+不上传窗口内容，不记录按键。设置保存在本机 UserDefaults。预览使用 ScreenCaptureKit 在按下快捷键时按需获取单帧截图。缩略图只缓存在本机内存中，不写入磁盘。缓存使用 NSCache，目标上限为 128 项、64 MiB，系统可能在内存紧张时提前释放。超过 5 分钟的截图不会复用。空闲 5 分钟、关闭预览、暂停快捷键、休眠或切换用户时会清空缓存。
+
+窗口控制使用辅助功能 API。为匹配同一应用下重名窗口，会动态查询非公开的 _AXUIElementGetWindow，系统未提供时退回位置和标题匹配。重叠且重名的窗口可能难以区分。
 
 ## 本机编译
 
@@ -55,7 +61,7 @@ bash build.sh
 open build/ScreenHop.app
 ```
 
-脚本运行 C 测试，再用 Clang 编译通用包，执行本地签名和验证，并生成 build/ScreenHop.zip。重新编译后如果权限失效，在系统设置中移除旧授权并重新添加应用。Linux 交叉构建分支需要预先配置 SDKROOT、Clang、LLD、llvm-lipo、rcodesign、Python 3 和 zip。Tests/verify_bundle.py 校验交叉构建的临时签名和资源完整性，不检查证书信任。
+脚本运行 C 测试和 macOS 原生缩略图缓存测试，再用 Clang 编译通用包，执行本地签名和验证，并生成 build/ScreenHop.zip。重新编译后如果权限失效，在系统设置中移除旧授权并重新添加应用。Linux 交叉构建分支需要预先配置 SDKROOT、Clang、LLD、llvm-lipo、rcodesign、Python 3 和 zip。Tests/verify_bundle.py 校验交叉构建的临时签名和资源完整性，不检查证书信任。
 
 ## 验证范围
 
@@ -65,4 +71,5 @@ open build/ScreenHop.app
 - 在同一应用的两个窗口间来回切换，检查快速松键、反向、Esc 和鼠标点击。
 - 在两个应用之间切换分组，检查最小化还原、关闭和隐藏。用可丢弃的测试窗口验证 W 和 Q。
 - 把副屏摆在主屏左侧或上方，检查按数字聚焦、跨屏移动、较小屏幕上的窗口边界以及拔掉显示器后的恢复。
+- 首次打开面板等缩略图加载完，松键后连续重新打开，检查已缓存的窗口是否直接显示预览。修改窗口内容后再打开，检查旧图能否平稳更新。
 - 关闭预览、暂停快捷键、修改绑定、重启应用，检查快捷键和设置是否符合预期。

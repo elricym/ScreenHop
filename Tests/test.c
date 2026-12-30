@@ -1,6 +1,22 @@
 #include <assert.h>
 #include <stdio.h>
 #include "../Sources/Grid.h"
+#include "../Sources/PreviewPolicy.h"
+
+static void testPreviews(void) {
+    assert(!previewKey(0,42) && !previewKey(42,0));
+    assert(previewKey(42,12)!=previewKey(41,12));
+    assert(previewKey(42,12)!=previewKey(42,13));
+    assert(previewKey(42,UINT32_MAX)!=previewKey(43,UINT32_MAX));
+    assert(previewDecision(false,0)==PreviewMiss);
+    assert(previewDecision(true,-1)==PreviewMiss);
+    assert(previewDecision(true,0)==PreviewReuse);
+    assert(previewDecision(true,0.749)==PreviewReuse);
+    assert(previewDecision(true,0.75)==PreviewRefresh);
+    assert(previewDecision(true,299.9)==PreviewRefresh);
+    assert(previewDecision(true,300)==PreviewMiss);
+    puts("PASS: window identity, rapid reuse, stale refresh and expiry");
+}
 
 static void checkGrid(Grid g,double panelWidth,double top,double bottom) {
     Box previous={0};
@@ -56,6 +72,7 @@ int main(void) {
     assert(initialChoice(3,1,true)==1 && initialChoice(3,-1,true)==2);
     assert(initialChoice(3,1,false)==0 && initialChoice(1,1,true)==0);
     testOverview();
+    testPreviews();
     assert(numberKey(22)==5 && numberKey(26)==6 && numberKey(29)==-1);
     Shortcut a={48,8},b={48,9},c={48,2};
     assert(matches(a,48,9,Windows,1));

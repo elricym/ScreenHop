@@ -90,7 +90,7 @@ static void drawPage(void) {
         size.frame=NSMakeRect(367,74,176,26);
         size.selectedSegment=[prefs integerForKey:@"size"];
         [page addSubview:size];
-        text(page,@"预览仅在切换时获取。授权后若没有生效，请退出并重新打开 ScreenHop。",18,49,550,11,NO);
+        text(page,@"缩略图仅缓存在本机内存中。关闭预览可立即清空缓存。",18,49,550,11,NO);
         text(page,@"按住 ⌥ 并轻按 Tab 浏览窗口，松开确认。加按 ⇧ 反向，Esc 取消。",2,6,560,12,NO);
     } else if(tabs.selectedSegment==1) {
         editors=[NSMutableArray array];
@@ -181,6 +181,7 @@ void recordKey(int key,uint64_t mods) {
         }
     }
     [prefs setBool:sender.state forKey:options[sender.tag]];
+    if(sender.tag==0 && !sender.state) clearPreviews();
 }
 - (void)reset:(id)sender { resetBindings(); drawPage(); }
 - (void)record:(NSButton *)sender {

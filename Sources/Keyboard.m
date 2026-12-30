@@ -79,6 +79,10 @@ void cancelBoard(void) {
     shown=NO; zoom=NO;
     [board dismiss];
 }
+void clearPreviews(void) {
+    cancelBoard();
+    [board clearPreviews];
+}
 static void finish(Item *it,int key) {
     cancelBoard();
     perform(it,key);
@@ -149,6 +153,8 @@ static void begin(int action,int delta) {
     NSArray *initial=choices(NO);
     int index=initialChoice((int)initial.count,delta,current.app.processIdentifier==owner);
     if(index>=0) current=initial[index];
+    // Warm the first frame during the existing shortcut delay. Never defer selection.
+    if(current && opt("delay")) [board prepare:windows selected:current grouped:mode==Grouped screen:screen];
     if(opt("hidden") || opt("minimized") || opt("allSpaces") || !CGPreflightScreenCaptureAccess()) {
         scan=fetchExtras(windows,^(NSArray<Item *> *extras){
             if(generation!=token) return;
@@ -259,11 +265,11 @@ static CGEventRef callback(CGEventTapProxy proxy __unused,CGEventType type,CGEve
     }
 }
 BOOL paused(void) { return stopped; }
-void setPaused(BOOL value) { stopped=value; cancelBoard(); }
+void setPaused(BOOL value) { stopped=value; clearPreviews(); }
 BOOL keyboardReady(void) { return tap && CGEventTapIsEnabled(tap); }
 void checkKeyboard(void) {
     if(!AXIsProcessTrusted()) {
-        if(tap) { cancelBoard(); CFMachPortInvalidate(tap); CFRelease(tap); tap=NULL; }
+        if(tap) { clearPreviews(); CFMachPortInvalidate(tap); CFRelease(tap); tap=NULL; }
         return;
     }
     if(tap) {

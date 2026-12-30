@@ -1,4 +1,5 @@
 #import "Hop.h"
+#import "PreviewCache.h"
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <QuartzCore/QuartzCore.h>
 
@@ -74,7 +75,10 @@ static void picture(NSImage *image,NSRect rect) {
 @property(strong) NSArray<Item *> *items,*apps,*children;
 @property(strong) Item *selected;
 @property BOOL grouped,zoom,loaded;
-@property NSInteger stamp,active;
+@property NSInteger stamp;
+@property(strong) PreviewCache *cache;
+@property(strong) NSMutableSet<NSNumber *> *pending;
+@property(strong) NSHashTable<Item *> *restored;
 @property Layout gridLayout;
 @property(strong) NSArray<NSScreen *> *displays;
 @property(strong) NSDictionary<NSNumber *,SCWindow *> *sources;
@@ -88,8 +92,23 @@ static void picture(NSImage *image,NSRect rect) {
 - (void)dismiss {
     [self.panel orderOut:nil];
     self.items=nil; self.apps=nil; self.children=nil; self.selected=nil;
-    self.loaded=NO; self.stamp++; self.active=0;
+    self.loaded=NO; self.stamp++; self.restored=nil;
     self.sources=nil; self.tried=nil; self.enlarged=nil;
+    if(self.cache) {
+        NSInteger token=self.stamp;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,PreviewLifetime*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+            if(token==self.stamp && !self.loaded) [self clearPreviews];
+        });
+    }
+}
+- (void)clearPreviews {
+    [self.cache clear];
+    // A new set invalidates any outstanding capture callbacks, even after re-enabling.
+    self.pending=nil;
+    self.cache=nil;
+}
+static NSNumber *keyFor(Item *item) {
+    return @(previewKey(item.app.processIdentifier,item.wid));
 }
 static NSRect rect(Box b) { return NSMakeRect(b.x,b.y,b.w,b.h); }
 - (Item *)verticalNeighbor:(int)direction {
@@ -106,17 +125,11 @@ static NSRect rect(Box b) { return NSMakeRect(b.x,b.y,b.w,b.h); }
 - (NSRect)closeRect:(NSRect)r {
     return NSMakeRect(NSMinX(r)+6,NSMinY(r)+6,20,20);
 }
-- (void)present:(NSArray<Item *> *)items selected:(Item *)selected
-        grouped:(BOOL)grouped screen:(NSScreen *)screen zoom:(BOOL)zoom {
-    if(!items.count || !selected || !screen) return;
-    if(!self.panel) {
-        self.panel=floatingPanel(22);
-        [self.panel.contentView addSubview:self];
-        NSTrackingArea *area=[[NSTrackingArea alloc] initWithRect:NSZeroRect
-          options:NSTrackingMouseMoved|NSTrackingActiveAlways|NSTrackingInVisibleRect
-          owner:self userInfo:nil];
-        [self addTrackingArea:area];
-    }
+- (void)prepare:(NSArray<Item *> *)items selected:(Item *)selected grouped:(BOOL)grouped screen:(NSScreen *)screen {
+    [self configure:items selected:selected grouped:grouped screen:screen zoom:NO];
+}
+- (void)configure:(NSArray<Item *> *)items selected:(Item *)selected
+          grouped:(BOOL)grouped screen:(NSScreen *)screen zoom:(BOOL)zoom {
     self.items=items; self.selected=selected;
     self.grouped=grouped; self.zoom=zoom; self.displays=screens();
     NSMutableDictionary *groups=[NSMutableDictionary dictionary];
@@ -135,19 +148,67 @@ static NSRect rect(Box b) { return NSMakeRect(b.x,b.y,b.w,b.h); }
     NSInteger size=[prefs integerForKey:@"size"];
     _gridLayout=overview(NSWidth(area),NSHeight(area),grouped ? (int)apps.count : 0,
                      (int)self.children.count,size==0 ? 152 : size==2 ? 258 : 202,zoom);
-    CGFloat width=_gridLayout.width,height=_gridLayout.height;
-    NSRect frame=NSMakeRect(round(NSMidX(area)-width/2),round(NSMidY(area)-height/2),width,height);
-    [self.panel setFrame:frame display:NO];
-    self.frame=self.panel.contentView.bounds;
-    self.needsDisplay=YES;
-    [self.panel orderFrontRegardless];
     if(!self.loaded) {
         self.loaded=YES;
+        if(!opt("previews") || !CGPreflightScreenCaptureAccess()) {
+            [self clearPreviews];
+            return;
+        }
+        if(!self.cache) self.cache=[PreviewCache new];
+        if(!self.pending) self.pending=[NSMutableSet set];
+        self.restored=[NSHashTable weakObjectsHashTable];
         self.tried=[NSHashTable weakObjectsHashTable];
         self.enlarged=[NSHashTable weakObjectsHashTable];
-        if(opt("previews") && CGPreflightScreenCaptureAccess()) [self loadSources];
+    }
+    if(!self.cache) return;
+    // Restore synchronously before the panel's first draw, including late AX
+    // windows and newly selected groups. A refresh never clears the old image.
+    double now=CACurrentMediaTime();
+    for(Item *it in self.children) {
+        if(!it.wid || [self.restored containsObject:it]) continue;
+        [self.restored addObject:it];
+        BOOL refresh,hasDetail;
+        it.shot=[self.cache imageForKey:keyFor(it) owner:it.app atTime:now hasDetail:&hasDetail refresh:&refresh];
+        if(!refresh) {
+            [self.tried addObject:it];
+            if(hasDetail) [self.enlarged addObject:it];
+        }
+    }
+    if(!self.sources) {
+        for(Item *it in self.children) {
+            BOOL detail=zoom && it==selected;
+            if(!it.wid || [(detail ? self.enlarged : self.tried) containsObject:it]) continue;
+            self.sources=@{};
+            [self loadSources];
+            break;
+        }
     }
     [self captureVisible];
+}
+- (void)present:(NSArray<Item *> *)items selected:(Item *)selected
+        grouped:(BOOL)grouped screen:(NSScreen *)screen zoom:(BOOL)zoom {
+    if(!items.count || !selected || !screen) return;
+    if(!self.panel) {
+        self.panel=floatingPanel(22);
+        [self.panel.contentView addSubview:self];
+        NSTrackingArea *area=[[NSTrackingArea alloc] initWithRect:NSZeroRect
+          options:NSTrackingMouseMoved|NSTrackingActiveAlways|NSTrackingInVisibleRect
+          owner:self userInfo:nil];
+        [self addTrackingArea:area];
+    }
+    [self configure:items selected:selected grouped:grouped screen:screen zoom:zoom];
+    NSRect area=screen.visibleFrame;
+    CGFloat width=_gridLayout.width,height=_gridLayout.height;
+    NSRect frame=NSMakeRect(round(NSMidX(area)-width/2),round(NSMidY(area)-height/2),width,height);
+    if(!NSEqualRects(self.panel.frame,frame)) {
+        [self.panel setFrame:frame display:NO];
+        self.frame=self.panel.contentView.bounds;
+    }
+    self.needsDisplay=YES;
+    if(!self.panel.visible) {
+        [self.panel displayIfNeeded];
+        [self.panel orderFrontRegardless];
+    }
 }
 - (void)loadSources {
     NSInteger token=self.stamp;
@@ -162,45 +223,69 @@ static NSRect rect(Box b) { return NSMakeRect(b.x,b.y,b.w,b.h); }
         });
     }];
 }
-// Limit simultaneous system capture requests and discard stale session callbacks.
+// Serialize requests per window even across quick dismiss/reopen cycles.
+// Prioritize the selected window and missing thumbnails over stale ones.
 - (void)captureVisible {
     if(!self.sources.count || !self.selected) return;
-    for(int i=-1;i<_gridLayout.windows.count && self.active<3;i++) {
-        Item *item=i<0 ? self.selected : self.children[i];
-        SCWindow *source=self.sources[@(item.wid)];
+    int count=_gridLayout.windows.count;
+    for(int i=-1;i<2*count && self.pending.count<3;i++) {
+        Item *item=i<0 ? self.selected : self.children[i%count];
+        if(i>=0 && i<count && item.shot) continue;
+        if(i>=count && !item.shot) continue;
         BOOL detail=self.zoom && i<0;
-        if(!source || CGRectIsEmpty(source.frame) ||
-           [(detail ? self.enlarged : self.tried) containsObject:item]) continue;
+        if([(detail ? self.enlarged : self.tried) containsObject:item]) continue;
+        SCWindow *source=self.sources[@(item.wid)];
+        if(!source || source.owningApplication.processID!=item.app.processIdentifier ||
+           CGRectIsEmpty(source.frame)) continue;
+        NSNumber *key=keyFor(item);
+        if([self.pending containsObject:key]) continue;
         if(detail) [self.enlarged addObject:item];
         [self.tried addObject:item];
-        self.active++;
-        NSInteger token=self.stamp;
-        SCContentFilter *filter=[[SCContentFilter alloc] initWithDesktopIndependentWindow:source];
-        SCStreamConfiguration *cfg=[SCStreamConfiguration new];
-        cfg.showsCursor=NO; cfg.ignoreShadowsSingleWindow=YES;
-        CGSize s=source.frame.size;
-        // Use small images for the full grid and request detail only on demand.
-        CGFloat pixels=detail ? 1024 : clamp(_gridLayout.windows.dx*2,80,520);
-        CGFloat k=MIN(2.0,pixels/MAX(s.width,s.height));
-        cfg.width=MAX(2,round(s.width*k)); cfg.height=MAX(2,round(s.height*k));
-        [SCScreenshotManager captureImageWithFilter:filter configuration:cfg
-            completionHandler:^(CGImageRef image,NSError * __unused error){
-            if(image) CGImageRetain(image);
-            dispatch_async(dispatch_get_main_queue(),^{
-                if(token==self.stamp) {
-                    if(image && (detail || !item.shot)) item.shot=[[NSImage alloc] initWithCGImage:image size:NSZeroSize];
-                    self.active--;
-                    self.needsDisplay=YES;
-                    [self captureVisible];
-                }
-                if(image) CGImageRelease(image);
-            });
-        }];
+        [self.pending addObject:key];
+        [self capture:source owner:item.app key:key detail:detail];
     }
+}
+- (void)capture:(SCWindow *)source owner:(NSRunningApplication *)owner key:(NSNumber *)key detail:(BOOL)detail {
+    NSMutableSet *batch=self.pending;
+    SCContentFilter *filter=[[SCContentFilter alloc] initWithDesktopIndependentWindow:source];
+    SCStreamConfiguration *cfg=[SCStreamConfiguration new];
+    cfg.showsCursor=NO; cfg.ignoreShadowsSingleWindow=YES;
+    CGSize s=source.frame.size;
+    CGFloat pixels=detail ? 1024 : clamp(_gridLayout.windows.dx*2,80,520);
+    CGFloat k=MIN(2.0,pixels/MAX(s.width,s.height));
+    cfg.width=MAX(2,round(s.width*k)); cfg.height=MAX(2,round(s.height*k));
+    [SCScreenshotManager captureImageWithFilter:filter configuration:cfg
+        completionHandler:^(CGImageRef image,NSError * __unused error){
+        if(image) CGImageRetain(image);
+        dispatch_async(dispatch_get_main_queue(),^{
+            if(batch==self.pending) {
+                [batch removeObject:key];
+                if(image && !owner.terminated) {
+                    double now=CACurrentMediaTime();
+                    NSImage *shot=[self.cache store:image key:key owner:owner atTime:now detail:detail];
+                    // A result can finish after dismissal. Populate the cache, but
+                    // update only an exact match in the current panel.
+                    for(Item *it in self.items) {
+                        if(![keyFor(it) isEqual:key] || ![it.app isEqual:owner]) continue;
+                        if(!shot) break;
+                        it.shot=shot;
+                        [self.tried addObject:it];
+                        if(detail) [self.enlarged addObject:it];
+                        NSUInteger index=[self.children indexOfObjectIdenticalTo:it];
+                        if(index!=NSNotFound) [self setNeedsDisplayInRect:[self card:(int)index]];
+                        if(self.zoom && it==self.selected) [self setNeedsDisplayInRect:rect(self.gridLayout.detail)];
+                        break;
+                    }
+                }
+                [self captureVisible];
+            }
+            if(image) CGImageRelease(image);
+        });
+    }];
 }
 - (void)drawRect:(NSRect)dirty {
     if(!self.items.count) return;
-    if(self.grouped) {
+    if(self.grouped && NSMinY(dirty)<_gridLayout.windowTop) {
         for(int i=0;i<_gridLayout.apps.count;i++) {
             NSRect r=[self icon:i];
             NSRunningApplication *a=self.apps[i].app;
@@ -219,6 +304,7 @@ static NSRect rect(Box b) { return NSMakeRect(b.x,b.y,b.w,b.h); }
     for(int i=0;i<_gridLayout.windows.count;i++) {
         Item *it=self.children[i];
         NSRect r=[self card:i];
+        if(![self needsToDrawRect:r]) continue;
         BOOL active=it==self.selected;
         if(active) {
             CGFloat radius=MIN(13,NSWidth(r)/5);
@@ -231,8 +317,9 @@ static NSRect rect(Box b) { return NSMakeRect(b.x,b.y,b.w,b.h); }
         NSRect preview=NSInsetRect(r,pad,pad);
         BOOL names=NSWidth(r)>=82;
         if(names) preview.size.height-=20;
-        if(it.shot) {
-            picture(it.shot,preview);
+        if(it.shot || (self.cache && it.wid)) {
+            if(it.shot) picture(it.shot,preview);
+            else fill(preview,6,white(0.055));
             CGFloat badge=MIN(35,NSHeight(preview)*0.36);
             picture(it.app.icon,NSMakeRect(NSMaxX(preview)-badge,NSMaxY(preview)-badge,badge,badge));
         } else picture(it.app.icon,NSInsetRect(preview,pad,NSHeight(preview)*0.12));
@@ -247,7 +334,11 @@ static NSRect rect(Box b) { return NSMakeRect(b.x,b.y,b.w,b.h); }
             label(@"×",NSOffsetRect(close,0,-1),16,1,NSTextAlignmentCenter);
         }
     }
-    if(self.zoom) picture(self.selected.shot ?: self.selected.app.icon,rect(_gridLayout.detail));
+    if(self.zoom && [self needsToDrawRect:rect(_gridLayout.detail)]) {
+        if(self.selected.shot || !self.cache || !self.selected.wid)
+            picture(self.selected.shot ?: self.selected.app.icon,rect(_gridLayout.detail));
+        else fill(rect(_gridLayout.detail),10,white(0.055));
+    }
     CGFloat width=NSWidth(self.bounds),y=NSHeight(self.bounds)-30;
     NSString *context=self.selected.app.localizedName;
     if(self.selected.title.length && ![context isEqual:self.selected.title])

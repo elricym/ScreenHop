@@ -19,8 +19,11 @@
     [NSTimer scheduledTimerWithTimeInterval:2.0 repeats:YES block:^(NSTimer * __unused timer){ checkKeyboard(); }];
     [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidChangeScreenParametersNotification
         object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification * __unused n){ cancelBoard(); }];
-    [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceWillSleepNotification
-        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification * __unused n){ cancelBoard(); }];
+    for(NSString *name in @[NSWorkspaceWillSleepNotification,NSWorkspaceScreensDidSleepNotification,
+                             NSWorkspaceSessionDidResignActiveNotification]) {
+        [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:name
+            object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification * __unused n){ clearPreviews(); }];
+    }
     if(!keyboardReady() || !opt("welcomed")) { settings(); [prefs setBool:YES forKey:@"welcomed"]; }
 }
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {

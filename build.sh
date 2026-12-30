@@ -12,6 +12,8 @@ FLAGS=(-mmacosx-version-min=14.0 -fobjc-arc -fblocks -O2 -Wall -Wextra -Wno-depr
 LIBS=(-framework Cocoa -framework ApplicationServices -framework Carbon -framework ScreenCaptureKit -framework ServiceManagement -framework CoreGraphics -framework QuartzCore)
 BIN="$OUT/Contents/MacOS/ScreenHop"
 if [[ $(uname) == Darwin ]]; then
+  xcrun clang "${FLAGS[@]}" Tests/preview.m Sources/PreviewCache.m -framework Cocoa -framework CoreGraphics -o build/test-previews
+  build/test-previews
   xcrun clang "${FLAGS[@]}" -arch arm64 -arch x86_64 Sources/*.m "${LIBS[@]}" -o "$BIN"
   codesign --force --sign "${IDENTITY:--}" "$OUT"
   codesign --verify --strict --verbose "$OUT"

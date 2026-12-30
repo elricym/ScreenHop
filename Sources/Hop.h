@@ -43,6 +43,8 @@ void checkKeyboard(void);
 - (Item *)verticalNeighbor:(int)direction;
 @property(copy) void (^onPick)(Item *);
 @property(copy) void (^onClose)(Item *);
+- (void)prepare:(NSArray<Item *> *)items selected:(Item *)selected grouped:(BOOL)grouped screen:(NSScreen *)screen;
+- (void)clearPreviews;
 - (void)present:(NSArray<Item *> *)items selected:(Item *)selected
         grouped:(BOOL)grouped screen:(NSScreen *)screen zoom:(BOOL)zoom;
 - (void)dismiss;
@@ -50,4 +52,5 @@ void checkKeyboard(void);
 void setPaused(BOOL value);
 BOOL paused(void);
 void cancelBoard(void);
+void clearPreviews(void);
 void recordKey(int key,uint64_t mods);
