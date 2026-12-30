@@ -2,9 +2,11 @@
 
 参考 [HyperSwitch](https://bahoom.com/hyperswitch) 的两种切换界面独立实现的 macOS 菜单栏工具。适用于 macOS 14 或更新系统，包含 Apple 芯片和 Intel 两个版本的机器码。
 
+[下载 Mac 应用](https://raw.githubusercontent.com/elricym/ScreenHop/5193647530b0be0b390ed1a942c9d62fd628dbb0/ScreenHop-1.1.zip) · [版本说明](https://github.com/elricym/ScreenHop/releases/tag/v1.1.0) · [SHA-256 校验文件](https://raw.githubusercontent.com/elricym/ScreenHop/5193647530b0be0b390ed1a942c9d62fd628dbb0/SHA256SUMS.txt)
+
 ## 安装与权限
 
-1. 下载并解压 [ScreenHop-1.1.zip](https://github.com/elricym/ScreenHop/releases/download/v1.1.0/ScreenHop-1.1.zip)，把 ScreenHop.app 拖到「应用程序」，从那里启动。应用常驻右上方菜单栏，图标为两个重叠的窗口。再次从 Finder 打开也能进入设置。
+1. 下载并解压 [ScreenHop-1.1.zip](https://raw.githubusercontent.com/elricym/ScreenHop/5193647530b0be0b390ed1a942c9d62fd628dbb0/ScreenHop-1.1.zip)，把 ScreenHop.app 拖到「应用程序」，从那里启动。应用常驻右上方菜单栏，图标为两个重叠的窗口。再次从 Finder 打开也能进入设置。
 2. 发行包仅有临时签名，未经 Apple 公证。如果系统阻止首次打开，请先确认来源和内容可信，再到「系统设置 → 隐私与安全性」找到对应提示并选「仍要打开」。也可以检查源码后在本机编译。
 3. 在「通用」开启「辅助功能」。它允许程序响应全局快捷键和控制窗口。若已授权但快捷键未连接，按设置页提示检查「输入监控」并重启应用。
 4. 如需缩略图，开启「屏幕录制」（新系统名为「屏幕与系统音频录制」），然后退出并重开 ScreenHop。未授权时可通过图标和辅助功能提供的标题识别窗口。授权后也可在设置里单独关闭缩略图。
