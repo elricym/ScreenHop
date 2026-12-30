@@ -84,7 +84,7 @@ static void drawPage(void) {
         toggle(3,@"包括其他桌面的可访问窗口",108,18);
         toggle(4,@"鼠标悬停选中窗口",108,290);
         toggle(5,@"快速切换时不显示面板",76,18);
-        text(page,@"预览大小",294,77,80,13,YES);
+        text(page,@"预览上限",294,77,80,13,YES);
         NSSegmentedControl *size=[NSSegmentedControl segmentedControlWithLabels:@[@"小",@"中",@"大"]
             trackingMode:NSSegmentSwitchTrackingSelectOne target:controller action:@selector(resize:)];
         size.frame=NSMakeRect(367,74,176,26);
@@ -114,7 +114,7 @@ static void drawPage(void) {
         text(page,@"也可以从菜单栏直接选择显示器。",290,289,272,12,NO);
         text(page,@"按住切换键时",2,218,550,14,YES);
         box(26,184);
-        NSArray *lines=@[@[@"←  →   /   滚轮",@"浏览窗口或应用"],@[@"↑  ↓   /   `",@"浏览分组中的窗口"],
+        NSArray *lines=@[@[@"←  →   /   Tab",@"浏览窗口或应用"],@[@"↑  ↓   /   `",@"上下换行  /  依次选择组内窗口"],
             @[@"空格   /   1–9",@"放大预览  /  选择列表中的第 1–9 项"],
             @[@"W   /   M   /   F",@"关闭窗口  /  最小化或恢复  /  切换全屏"],
             @[@"H   /   Q",@"隐藏或显示应用  /  退出应用"],@[@"Return   /   Esc",@"确认选择  /  取消切换"]];

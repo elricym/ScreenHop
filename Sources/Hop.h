@@ -1,7 +1,7 @@
 #import <Cocoa/Cocoa.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <Carbon/Carbon.h>
-#import "Core.h"
+#import "Grid.h"
 
 #define prefs NSUserDefaults.standardUserDefaults
 #define opt(k) [prefs boolForKey:@k]
@@ -40,7 +40,7 @@ void checkKeyboard(void);
 
 @interface Board : NSView
 @property(copy) void (^onHover)(Item *);
-@property(copy) void (^onStep)(int);
+- (Item *)verticalNeighbor:(int)direction;
 @property(copy) void (^onPick)(Item *);
 @property(copy) void (^onClose)(Item *);
 - (void)present:(NSArray<Item *> *)items selected:(Item *)selected

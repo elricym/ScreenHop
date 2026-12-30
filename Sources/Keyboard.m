@@ -137,7 +137,6 @@ static void begin(int action,int delta) {
         board.onPick=^(Item *w){ finish(w,kVK_Return); };
         board.onClose=^(Item *w){ finish(w,kVK_ANSI_W); };
         board.onHover=^(Item *w){ current=w; refresh(); };
-        board.onStep=^(int d){ step(d,mode==Grouped); };
     }
     mode=action;
     NSInteger token=++generation;
@@ -184,6 +183,11 @@ static BOOL handleKey(int key,uint64_t mods,BOOL repeat) {
         if(key==kVK_Escape) { cancelBoard(); return YES; }
         if(key==kVK_Return || key==kVK_ANSI_KeypadEnter) { finish(current,kVK_Return); return YES; }
         if(key==keys[mode].key || key==kVK_Tab) { step(mods&shiftMask?-1:1,NO); return YES; }
+        if(shown && current && (key==kVK_UpArrow || key==kVK_DownArrow)) {
+            current=[board verticalNeighbor:key==kVK_UpArrow ? -1 : 1] ?: current;
+            refresh();
+            return YES;
+        }
         if(key==kVK_LeftArrow || key==kVK_RightArrow || key==kVK_UpArrow || key==kVK_DownArrow ||
            key==kVK_ANSI_Grave) {
             step(key==kVK_LeftArrow || key==kVK_UpArrow || (key==kVK_ANSI_Grave && (mods&shiftMask)) ? -1 : 1,

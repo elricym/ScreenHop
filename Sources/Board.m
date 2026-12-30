@@ -75,12 +75,11 @@ static void picture(NSImage *image,NSRect rect) {
 @property(strong) Item *selected;
 @property BOOL grouped,zoom,loaded;
 @property NSInteger stamp,active;
-@property CGFloat cellW,cellH,top;
-@property int count,first,appCount,appFirst;
+@property Layout gridLayout;
 @property(strong) NSArray<NSScreen *> *displays;
 @property(strong) NSDictionary<NSNumber *,SCWindow *> *sources;
 @property(strong) NSHashTable<Item *> *tried;
-@property NSTimeInterval lastScroll;
+@property(strong) NSHashTable<Item *> *enlarged;
 @end
 
 @implementation Board
@@ -90,15 +89,19 @@ static void picture(NSImage *image,NSRect rect) {
     [self.panel orderOut:nil];
     self.items=nil; self.apps=nil; self.children=nil; self.selected=nil;
     self.loaded=NO; self.stamp++; self.active=0;
-    self.sources=nil; self.tried=nil;
+    self.sources=nil; self.tried=nil; self.enlarged=nil;
 }
-- (Item *)at:(int)i { return self.children[self.first+i]; }
+static NSRect rect(Box b) { return NSMakeRect(b.x,b.y,b.w,b.h); }
+- (Item *)verticalNeighbor:(int)direction {
+    NSUInteger i=[self.children indexOfObjectIdenticalTo:self.selected];
+    if(!self.children || i==NSNotFound) return nil;
+    return self.children[adjacentRow(_gridLayout.windows,(int)i,direction)];
+}
 - (NSRect)card:(int)i {
-    return NSMakeRect(round((NSWidth(self.bounds)-self.cellW*self.count)/2+i*self.cellW)+3,
-                      self.top,self.cellW-6,self.cellH);
+    return rect(cellBox(_gridLayout.windows,i,_gridLayout.width,_gridLayout.windowTop));
 }
 - (NSRect)icon:(int)i {
-    return NSMakeRect(round((NSWidth(self.bounds)-self.appCount*78)/2+i*78)+3,12,72,79);
+    return rect(cellBox(_gridLayout.apps,i,_gridLayout.width,12));
 }
 - (NSRect)closeRect:(NSRect)r {
     return NSMakeRect(NSMinX(r)+6,NSMinY(r)+6,20,20);
@@ -118,12 +121,10 @@ static void picture(NSImage *image,NSRect rect) {
     self.grouped=grouped; self.zoom=zoom; self.displays=screens();
     NSMutableDictionary *groups=[NSMutableDictionary dictionary];
     NSMutableArray *apps=[NSMutableArray array];
-    int appIndex=0;
     for(Item *w in items) {
         NSNumber *pid=@(w.app.processIdentifier);
         if(!groups[pid]) {
             groups[pid]=[NSMutableArray array];
-            if([w.app isEqual:selected.app]) appIndex=(int)apps.count;
             [apps addObject:w];
         }
         [groups[pid] addObject:w];
@@ -131,19 +132,10 @@ static void picture(NSImage *image,NSRect rect) {
     self.apps=apps;
     self.children=grouped ? groups[@(selected.app.processIdentifier)] : items;
     NSRect area=screen.visibleFrame;
-    CGFloat limit=MAX(200,NSWidth(area)-72);
-    CGFloat base=([prefs integerForKey:@"size"]==0 ? 152 : [prefs integerForKey:@"size"]==2 ? 258 : 202);
-    self.cellW=MIN(zoom ? MIN(780,NSHeight(area)*0.83) : base,limit-30);
-    self.top=grouped ? 105 : 13;
-    self.cellH=round(self.cellW*0.58)+40;
-    int cap=zoom ? 1 : MAX(1,(int)((limit-26)/self.cellW));
-    int current=(int)[self.children indexOfObjectIdenticalTo:selected];
-    self.count=MIN(cap,(int)self.children.count);
-    self.first=pageStart(current,(int)self.children.count,self.count);
-    self.appCount=grouped ? MIN((int)apps.count,(int)((limit-26)/78)) : 0;
-    self.appFirst=pageStart(appIndex,(int)apps.count,self.appCount);
-    CGFloat width=MAX(MAX(self.count*self.cellW,self.appCount*78)+26,MIN(326,limit));
-    CGFloat height=self.top+self.cellH+40;
+    NSInteger size=[prefs integerForKey:@"size"];
+    _gridLayout=overview(NSWidth(area),NSHeight(area),grouped ? (int)apps.count : 0,
+                     (int)self.children.count,size==0 ? 152 : size==2 ? 258 : 202,zoom);
+    CGFloat width=_gridLayout.width,height=_gridLayout.height;
     NSRect frame=NSMakeRect(round(NSMidX(area)-width/2),round(NSMidY(area)-height/2),width,height);
     [self.panel setFrame:frame display:NO];
     self.frame=self.panel.contentView.bounds;
@@ -152,6 +144,7 @@ static void picture(NSImage *image,NSRect rect) {
     if(!self.loaded) {
         self.loaded=YES;
         self.tried=[NSHashTable weakObjectsHashTable];
+        self.enlarged=[NSHashTable weakObjectsHashTable];
         if(opt("previews") && CGPreflightScreenCaptureAccess()) [self loadSources];
     }
     [self captureVisible];
@@ -172,10 +165,13 @@ static void picture(NSImage *image,NSRect rect) {
 // Limit simultaneous system capture requests and discard stale session callbacks.
 - (void)captureVisible {
     if(!self.sources.count || !self.selected) return;
-    for(int i=-1;i<self.count && self.active<3;i++) {
-        Item *item=i<0 ? self.selected : [self at:i];
+    for(int i=-1;i<_gridLayout.windows.count && self.active<3;i++) {
+        Item *item=i<0 ? self.selected : self.children[i];
         SCWindow *source=self.sources[@(item.wid)];
-        if(!source || [self.tried containsObject:item] || CGRectIsEmpty(source.frame)) continue;
+        BOOL detail=self.zoom && i<0;
+        if(!source || CGRectIsEmpty(source.frame) ||
+           [(detail ? self.enlarged : self.tried) containsObject:item]) continue;
+        if(detail) [self.enlarged addObject:item];
         [self.tried addObject:item];
         self.active++;
         NSInteger token=self.stamp;
@@ -183,14 +179,16 @@ static void picture(NSImage *image,NSRect rect) {
         SCStreamConfiguration *cfg=[SCStreamConfiguration new];
         cfg.showsCursor=NO; cfg.ignoreShadowsSingleWindow=YES;
         CGSize s=source.frame.size;
-        CGFloat k=MIN(2.0,1024/MAX(s.width,s.height));
+        // Use small images for the full grid and request detail only on demand.
+        CGFloat pixels=detail ? 1024 : clamp(_gridLayout.windows.dx*2,80,520);
+        CGFloat k=MIN(2.0,pixels/MAX(s.width,s.height));
         cfg.width=MAX(2,round(s.width*k)); cfg.height=MAX(2,round(s.height*k));
         [SCScreenshotManager captureImageWithFilter:filter configuration:cfg
             completionHandler:^(CGImageRef image,NSError * __unused error){
             if(image) CGImageRetain(image);
             dispatch_async(dispatch_get_main_queue(),^{
                 if(token==self.stamp) {
-                    if(image) item.shot=[[NSImage alloc] initWithCGImage:image size:NSZeroSize];
+                    if(image && (detail || !item.shot)) item.shot=[[NSImage alloc] initWithCGImage:image size:NSZeroSize];
                     self.active--;
                     self.needsDisplay=YES;
                     [self captureVisible];
@@ -203,42 +201,57 @@ static void picture(NSImage *image,NSRect rect) {
 - (void)drawRect:(NSRect)dirty {
     if(!self.items.count) return;
     if(self.grouped) {
-        for(int i=0;i<self.appCount;i++) {
+        for(int i=0;i<_gridLayout.apps.count;i++) {
             NSRect r=[self icon:i];
-            NSRunningApplication *a=self.apps[i+self.appFirst].app;
+            NSRunningApplication *a=self.apps[i].app;
             BOOL active=[a isEqual:self.selected.app];
-            if(active) fill(r,13,white(0.21));
-            picture(a.icon,NSMakeRect(NSMinX(r)+10,16,52,52));
-            label(a.localizedName,NSMakeRect(NSMinX(r)+3,70,66,17),11,active?1:0.78,NSTextAlignmentCenter);
+            BOOL names=NSWidth(r)>=52;
+            CGFloat gap=MIN(5,NSWidth(r)*0.08);
+            if(active) fill(r,MIN(13,NSWidth(r)/4),white(0.21));
+            NSRect icon=NSInsetRect(r,gap,gap);
+            if(names) icon.size.height-=17;
+            picture(a.icon,icon);
+            if(names) label(a.localizedName,NSMakeRect(NSMinX(r)+3,NSMaxY(r)-19,NSWidth(r)-6,17),
+                            11,active?1:0.78,NSTextAlignmentCenter);
         }
-        fill(NSMakeRect(20,97,NSWidth(self.bounds)-40,1),0,white(0.13));
+        fill(NSMakeRect(20,_gridLayout.windowTop-7,NSWidth(self.bounds)-40,1),0,white(0.13));
     }
-    for(int i=0;i<self.count;i++) {
-        Item *it=[self at:i];
+    for(int i=0;i<_gridLayout.windows.count;i++) {
+        Item *it=self.children[i];
         NSRect r=[self card:i];
         BOOL active=it==self.selected;
         if(active) {
-            fill(r,13,white(0.2));
-            NSBezierPath *outline=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(r,1,1) xRadius:12 yRadius:12];
-            [white(0.68) setStroke]; outline.lineWidth=1.5; [outline stroke];
+            CGFloat radius=MIN(13,NSWidth(r)/5);
+            fill(r,radius,white(0.2));
+            NSBezierPath *outline=[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(r,1,1)
+                xRadius:radius yRadius:radius];
+            [white(0.75) setStroke]; outline.lineWidth=1.5; [outline stroke];
         }
-        NSRect preview=NSMakeRect(NSMinX(r)+10,NSMinY(r)+10,r.size.width-20,r.size.height-40);
+        CGFloat pad=MIN(10,NSWidth(r)*0.055);
+        NSRect preview=NSInsetRect(r,pad,pad);
+        BOOL names=NSWidth(r)>=82;
+        if(names) preview.size.height-=20;
         if(it.shot) {
             picture(it.shot,preview);
-            picture(it.app.icon,NSMakeRect(NSMaxX(preview)-31,NSMaxY(preview)-30,35,35));
-        } else picture(it.app.icon,NSInsetRect(preview,8,NSHeight(preview)*0.12));
+            CGFloat badge=MIN(35,NSHeight(preview)*0.36);
+            picture(it.app.icon,NSMakeRect(NSMaxX(preview)-badge,NSMaxY(preview)-badge,badge,badge));
+        } else picture(it.app.icon,NSInsetRect(preview,pad,NSHeight(preview)*0.12));
         NSString *title=it.title.length ? it.title : it.app.localizedName;
         if(it.minimized || it.hidden || it.otherSpace) title=[NSString stringWithFormat:@"%@ · %@",
             it.minimized?@"最小化":it.hidden?@"隐藏":@"其他桌面",title];
-        label(title,NSMakeRect(NSMinX(r)+9,NSMaxY(r)-24,NSWidth(r)-18,19),12,active?1:0.84,NSTextAlignmentCenter);
-        if(active && !it.appOnly) {
+        if(names) label(title,NSMakeRect(NSMinX(r)+6,NSMaxY(r)-22,NSWidth(r)-12,18),
+                        NSWidth(r)<120 ? 11 : 12,active?1:0.84,NSTextAlignmentCenter);
+        if(active && !it.appOnly && NSWidth(r)>=64) {
             NSRect close=[self closeRect:r];
             fill(close,10,[NSColor colorWithWhite:0.06 alpha:0.8]);
             label(@"×",NSOffsetRect(close,0,-1),16,1,NSTextAlignmentCenter);
         }
     }
+    if(self.zoom) picture(self.selected.shot ?: self.selected.app.icon,rect(_gridLayout.detail));
     CGFloat width=NSWidth(self.bounds),y=NSHeight(self.bounds)-30;
     NSString *context=self.selected.app.localizedName;
+    if(self.selected.title.length && ![context isEqual:self.selected.title])
+        context=[context stringByAppendingFormat:@"  ·  %@",self.selected.title];
     if(self.displays.count>1 && !self.selected.appOnly) {
         NSInteger idx=screenIndex(self.selected.frame,self.displays);
         context=[context stringByAppendingFormat:@"  ·  %ld %@",(long)idx+1,self.displays[idx].localizedName];
@@ -250,15 +263,16 @@ static void picture(NSImage *image,NSRect rect) {
 }
 - (void)handlePointer:(NSEvent *)event click:(BOOL)click {
     NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
-    for(int i=0;i<self.count;i++) if(NSPointInRect(p,[self card:i])) {
-        Item *it=[self at:i];
-        if(click && !it.appOnly && self.selected==it && NSPointInRect(p,[self closeRect:[self card:i]])) self.onClose(it);
+    if(click && self.zoom && NSPointInRect(p,rect(_gridLayout.detail))) { self.onPick(self.selected); return; }
+    for(int i=0;i<_gridLayout.windows.count;i++) if(NSPointInRect(p,[self card:i])) {
+        Item *it=self.children[i];
+        if(click && NSWidth([self card:i])>=64 && !it.appOnly && self.selected==it && NSPointInRect(p,[self closeRect:[self card:i]])) self.onClose(it);
         else if(click) self.onPick(it);
         else if(self.selected!=it) self.onHover(it);
         return;
     }
-    for(int i=0;i<self.appCount;i++) if(NSPointInRect(p,[self icon:i])) {
-        Item *it=self.apps[i+self.appFirst];
+    for(int i=0;i<_gridLayout.apps.count;i++) if(NSPointInRect(p,[self icon:i])) {
+        Item *it=self.apps[i];
         if(click) self.onPick(it);
         else if(![it.app isEqual:self.selected.app]) self.onHover(it);
         return;
@@ -267,11 +281,5 @@ static void picture(NSImage *image,NSRect rect) {
 - (void)mouseDown:(NSEvent *)event { [self handlePointer:event click:YES]; }
 - (void)mouseMoved:(NSEvent *)event {
     if(opt("hover") && (event.deltaX || event.deltaY)) [self handlePointer:event click:NO];
-}
-- (void)scrollWheel:(NSEvent *)e {
-    CGFloat d=fabs(e.scrollingDeltaY)>fabs(e.scrollingDeltaX) ? e.scrollingDeltaY : e.scrollingDeltaX;
-    if(d && !e.momentumPhase && e.timestamp-self.lastScroll>0.12) {
-        self.lastScroll=e.timestamp; self.onStep(d<0 ? 1 : -1);
-    }
 }
 @end

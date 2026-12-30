@@ -1,6 +1,49 @@
 #include <assert.h>
 #include <stdio.h>
-#include "../Sources/Core.h"
+#include "../Sources/Grid.h"
+
+static void checkGrid(Grid g,double panelWidth,double top,double bottom) {
+    Box previous={0};
+    for(int i=0;i<g.count;i++) {
+        Box b=cellBox(g,i,panelWidth,top);
+        assert(b.x>=12 && b.y>=top && b.w>0 && b.h>0);
+        assert(b.x+b.w<=panelWidth-12 && b.y+b.h<=bottom);
+        assert(i==0 || (i%g.columns ? b.x>=previous.x+previous.w : b.y>=previous.y+previous.h));
+        for(int d=-1;d<=1;d+=2) {
+            int next=adjacentRow(g,i,d);
+            assert(next>=0 && next<g.count);
+            assert(g.rows<2 || next/g.columns==cycle(i/g.columns,d,g.rows));
+        }
+        previous=b;
+    }
+}
+
+static void testOverview(void) {
+    const int screens[][2]={{320,240},{640,480},{1024,700},{1280,720},{1440,810},
+                            {1080,1850},{2560,1370},{3440,1320},{600,1000}};
+    const int sizes[]={152,202,258};
+    const int appCounts[]={0,1,9,36,120};
+    int cases=0;
+    for(unsigned screen=0;screen<sizeof screens/sizeof screens[0];screen++)
+    for(int size=0;size<3;size++) for(int a=0;a<5;a++) for(int zoom=0;zoom<=1;zoom++)
+    for(int n=1;n<=256;n+=(n<45 ? 1 : 7)) {
+        int w=screens[screen][0],h=screens[screen][1];
+        Layout l=overview(w,h,appCounts[a],n,sizes[size],zoom);
+        assert(l.width<=w && l.height<=h);
+        assert(l.apps.count==appCounts[a] && l.windows.count==n);
+        assert(l.windows.dx<=sizes[size]);
+        checkGrid(l.apps,l.width,12,l.windowTop);
+        checkGrid(l.windows,l.width,l.windowTop,zoom ? l.detail.y : l.height-40);
+        if(zoom) {
+            assert(l.detail.w>0 && l.detail.h>0 && l.detail.x>=0);
+            assert(l.detail.x+l.detail.w<=l.width && l.detail.y+l.detail.h<=l.height-40);
+        }
+        cases++;
+    }
+    Layout sample=overview(1280,720,0,30,202,false);
+    assert(sample.windows.rows>1 && sample.windows.columns>1);
+    printf("PASS: %d single-screen layouts, grid bounds, cell spacing and navigation\n",cases);
+}
 
 int main(void) {
     for(int n=1;n<100;++n) for(int i=0;i<n;++i) {
@@ -12,11 +55,7 @@ int main(void) {
     assert(initialChoice(0,1,true)==-1);
     assert(initialChoice(3,1,true)==1 && initialChoice(3,-1,true)==2);
     assert(initialChoice(3,1,false)==0 && initialChoice(1,1,true)==0);
-    for(int n=1;n<80;n++) for(int k=1;k<=n;k++) for(int i=0;i<n;i++) {
-        int first=pageStart(i,n,k);
-        assert(first>=0 && first+k<=n);
-        assert(first<=i && i<first+k);
-    }
+    testOverview();
     assert(numberKey(22)==5 && numberKey(26)==6 && numberKey(29)==-1);
     Shortcut a={48,8},b={48,9},c={48,2};
     assert(matches(a,48,9,Windows,1));

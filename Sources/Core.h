@@ -37,12 +37,6 @@ static inline int numberKey(int code) {
     for(int i=0;i<9;i++) if(keys[i]==code) return i;
     return -1;
 }
-// Center the selection until a list edge is reached.
-static inline int pageStart(int selection,int count,int visible) {
-    if(count<=visible || visible<=0) return 0;
-    int start=selection-visible/2;
-    return start<0 ? 0 : start>count-visible ? count-visible : start;
-}
 static inline int initialChoice(int count,int delta,bool frontFirst) {
     if(count<1) return -1;
     return frontFirst || delta<0 ? cycle(0,delta,count) : 0;
