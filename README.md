@@ -1,12 +1,12 @@
-# ScreenHop 1.1.1
+# ScreenHop 1.1.2
 
 参考 [HyperSwitch](https://bahoom.com/hyperswitch) 的两种切换界面独立实现的 macOS 菜单栏工具。适用于 macOS 14 或更新系统，包含 Apple 芯片和 Intel 两个版本的机器码。
 
-[下载 Mac 应用](https://raw.githubusercontent.com/elricym/ScreenHop/3714458f41c47d56a3c0f5b3329c0f890649bd07/ScreenHop-1.1.1.zip) · [版本说明](https://github.com/elricym/ScreenHop/releases/tag/v1.1.1) · [SHA-256 校验文件](https://raw.githubusercontent.com/elricym/ScreenHop/3714458f41c47d56a3c0f5b3329c0f890649bd07/SHA256SUMS-1.1.1.txt)
+[下载 Mac 应用](https://raw.githubusercontent.com/elricym/ScreenHop/7dcc1a86a751f42d7ab05a896a66bc995f55d91c/ScreenHop-1.1.2.zip) · [版本说明](https://github.com/elricym/ScreenHop/releases/tag/v1.1.2) · [SHA-256 校验文件](https://raw.githubusercontent.com/elricym/ScreenHop/7dcc1a86a751f42d7ab05a896a66bc995f55d91c/SHA256SUMS-1.1.2.txt)
 
 ## 安装与权限
 
-1. 下载并解压 [ScreenHop-1.1.1.zip](https://raw.githubusercontent.com/elricym/ScreenHop/3714458f41c47d56a3c0f5b3329c0f890649bd07/ScreenHop-1.1.1.zip)，把 ScreenHop.app 拖到「应用程序」，从那里启动。应用常驻右上方菜单栏，图标为两个重叠的窗口。再次从 Finder 打开也能进入设置。
+1. 下载并解压 [ScreenHop-1.1.2.zip](https://raw.githubusercontent.com/elricym/ScreenHop/7dcc1a86a751f42d7ab05a896a66bc995f55d91c/ScreenHop-1.1.2.zip)，把 ScreenHop.app 拖到「应用程序」，从那里启动。应用常驻右上方菜单栏，图标为两个重叠的窗口。再次从 Finder 打开也能进入设置。
 2. 发行包仅有临时签名，未经 Apple 公证。如果系统阻止首次打开，请先确认来源和内容可信，再到「系统设置 → 隐私与安全性」找到对应提示并选「仍要打开」。也可以检查源码后在本机编译。
 3. 在「通用」开启「辅助功能」。它允许程序响应全局快捷键和控制窗口。若已授权但快捷键未连接，按设置页提示检查「输入监控」并重启应用。
 4. 如需缩略图，开启「屏幕录制」（新系统名为「屏幕与系统音频录制」），然后退出并重开 ScreenHop。未授权时可通过图标和辅助功能提供的标题识别窗口。授权后也可在设置里单独关闭缩略图。
@@ -16,7 +16,7 @@
 
 窗口切换面板按指针所在屏幕的可用区域自动排成多行，不分页、不滚动。「通用 → 预览上限」控制单个缩略图的最大尺寸。窗口多时自动缩小，空间不足时隐藏单项标题，在底栏显示当前选择的名称。按空格会在网格下方展开大图，再按空格收起。
 
-普通模式显示所有符合筛选条件的窗口。分组模式上方列出全部应用，下方显示所选应用的所有可切换窗口。上下方向键换行，只有一行时依次选择。左右方向键切换窗口，分组时切换应用。
+普通模式显示所有符合筛选条件的窗口。分组模式上方列出应用，下方显示所选应用的所有可切换窗口。Finder 只在有符合筛选条件的实际窗口时出现。桌面背景和无窗口的 Finder 进程均不占位。上下方向键换行，只有一行时依次选择。左右方向键切换窗口，分组时切换应用。
 
 ## 缩略图缓存
 
@@ -67,6 +67,7 @@ open build/ScreenHop.app
 
 已在 Linux 上进行双架构交叉编译、静态分析和自动化测试。Mac 实机验收仍需覆盖辅助功能授权、缩略图、快捷键拦截、窗口焦点、全屏和多显示器。可用以下步骤复查。
 
+- 开启「包括其他桌面的可访问窗口」，关闭所有 Finder 窗口，分别用 ⌥ Tab 和 ⌃ ⌥ Tab 确认没有 Finder 占位。再在另一桌面打开「桌面」文件夹，检查该窗口能正常列出。
 - 打开足以排满多行的窗口，确认最后一行完整可见。使用上下键、鼠标和空格放大，检查各窗口仍在同一屏内。
 - 在同一应用的两个窗口间来回切换，检查快速松键、反向、Esc 和鼠标点击。
 - 在两个应用之间切换分组，检查最小化还原、关闭和隐藏。用可丢弃的测试窗口验证 W 和 Q。

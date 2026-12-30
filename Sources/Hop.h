@@ -22,6 +22,9 @@ NSArray<NSScreen *> *screens(void);
 CGRect quartz(NSRect frame);
 NSInteger screenIndex(CGRect frame,NSArray<NSScreen *> *list);
 NSInteger pointerScreen(NSArray<NSScreen *> *list);
+static inline BOOL isFinder(NSRunningApplication *app) {
+    return [app.bundleIdentifier isEqualToString:@"com.apple.finder"];
+}
 NSArray<Item *> *visibleItems(void);
 NSProgress *fetchExtras(NSArray<Item *> *visible,void (^done)(NSArray<Item *> *));
 void perform(Item *item,int key);

@@ -2,6 +2,23 @@
 #include <stdio.h>
 #include "../Sources/Grid.h"
 #include "../Sources/PreviewPolicy.h"
+#include "../Sources/FinderPolicy.h"
+
+static void testFinderWindows(void) {
+    // Desktop may have no subrole, a standard subrole, or an explicit background layer.
+    assert(!finderWindowSelectable((FinderWindowTraits){0}));
+    assert(!finderWindowSelectable((FinderWindowTraits){.standard=true}));
+    assert(!finderWindowSelectable((FinderWindowTraits){.fullScreen=true}));
+    assert(!finderWindowSelectable((FinderWindowTraits){.backgroundLayer=true,.standard=true,
+                                                         .fullScreen=true,.hasWindowControls=true}));
+    // Regular Finder windows remain selectable regardless of title, size, or Space.
+    assert(finderWindowSelectable((FinderWindowTraits){.standard=true,.hasWindowControls=true}));
+    assert(finderWindowSelectable((FinderWindowTraits){.hasWindowControls=true}));
+    assert(finderWindowSelectable((FinderWindowTraits){.standard=true,.minimized=true}));
+    assert(finderWindowSelectable((FinderWindowTraits){.standard=true,.fullScreen=true}));
+    assert(finderWindowSelectable((FinderWindowTraits){.dialog=true}));
+    puts("PASS: Finder desktop exclusion and real Finder window selection");
+}
 
 static void testPreviews(void) {
     assert(!previewKey(0,42) && !previewKey(42,0));
@@ -73,6 +90,7 @@ int main(void) {
     assert(initialChoice(3,1,false)==0 && initialChoice(1,1,true)==0);
     testOverview();
     testPreviews();
+    testFinderWindows();
     assert(numberKey(22)==5 && numberKey(26)==6 && numberKey(29)==-1);
     Shortcut a={48,8},b={48,9},c={48,2};
     assert(matches(a,48,9,Windows,1));

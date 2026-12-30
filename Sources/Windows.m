@@ -1,4 +1,5 @@
 #import "Hop.h"
+#import "FinderPolicy.h"
 #import <dlfcn.h>
 
 @implementation Item
@@ -72,6 +73,36 @@ static BOOL sameRect(CGRect a,CGRect b) {
     return fabs(a.origin.x-b.origin.x)<2 && fabs(a.origin.y-b.origin.y)<2 &&
            fabs(a.size.width-b.size.width)<2 && fabs(a.size.height-b.size.height)<2;
 }
+// Finder exposes the icon surface as an AX window on some macOS versions.
+// Consult the layer when available, then fall back to AX evidence for windows
+// not listed by the window server (including minimized and off-Space windows).
+static BOOL finderWindow(id element,CGWindowID wid,BOOL minimized) {
+    BOOL backgroundLayer=NO;
+    if(wid) {
+        NSArray *rows=CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow,wid));
+        for(NSDictionary *row in rows) {
+            if([row[@"kCGWindowNumber"] unsignedIntValue]==wid && [row[@"kCGWindowLayer"] intValue]<0)
+                backgroundLayer=YES;
+        }
+    }
+    NSString *subrole=getAX(element,@"AXSubrole");
+    BOOL controls=NO;
+    for(NSString *attribute in @[@"AXCloseButton",@"AXMinimizeButton",@"AXZoomButton"]) {
+        id button=getAX(element,attribute);
+        if(button && CFGetTypeID((__bridge CFTypeRef)button)==AXUIElementGetTypeID()) {
+            controls=YES;
+            break;
+        }
+    }
+    return finderWindowSelectable((FinderWindowTraits){
+        .backgroundLayer=backgroundLayer,
+        .hasWindowControls=controls,
+        .dialog=[subrole isEqual:@"AXDialog"] || [subrole isEqual:@"AXSystemDialog"],
+        .standard=[subrole isEqual:@"AXStandardWindow"],
+        .minimized=minimized,
+        .fullScreen=!controls && !minimized && [getAX(element,@"AXFullScreen") boolValue]
+    });
+}
 static id resolve(Item *item) {
     if(item.element) return item.element;
     id app=applicationAX(item.app),candidate=nil;
@@ -79,6 +110,7 @@ static id resolve(Item *item) {
         CGWindowID wid=number(w);
         if(wid && wid==item.wid) return w;
         if(!wid && sameRect(geometry(w),item.frame)) {
+            if(isFinder(item.app) && !finderWindow(w,0,NO)) continue;
             if([getAX(w,@"AXTitle") isEqual:item.title]) return w;
             if(!candidate) candidate=w;
         }
@@ -135,6 +167,7 @@ NSProgress *fetchExtras(NSArray<Item *> *visible,void (^done)(NSArray<Item *> *)
                 }
                 BOOL mini=[getAX(element,@"AXMinimized") boolValue];
                 if(mini ? !includeMin : !app.hidden && !all) continue;
+                if(isFinder(app) && !finderWindow(element,wid,mini)) continue;
                 if(wid) frame=geometry(element);
                 if(frame.size.width<48 || frame.size.height<36) continue;
                 Item *it=[Item new];

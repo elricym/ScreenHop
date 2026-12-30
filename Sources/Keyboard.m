@@ -126,7 +126,8 @@ static void addApplications(void) {
     NSMutableArray *expanded=windows.mutableCopy;
     for(Item *it in windows) [seen addObject:@(it.app.processIdentifier)];
     for(NSRunningApplication *app in NSWorkspace.sharedWorkspace.runningApplications) {
-        if(app.activationPolicy!=NSApplicationActivationPolicyRegular ||
+        // Finder stays running to manage the desktop. Only its real windows belong here.
+        if(isFinder(app) || app.activationPolicy!=NSApplicationActivationPolicyRegular ||
            app.processIdentifier==getpid() || [seen containsObject:@(app.processIdentifier)] ||
            (app.hidden && !opt("hidden"))) continue;
         Item *entry=[Item new];
